@@ -5,6 +5,8 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   sendPasswordResetEmail,
   signOut,
@@ -14,6 +16,7 @@ import {
   getFirestore,
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -29,15 +32,11 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.10.0/firebase-firestore.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDkzD-_MAZscUk1OTCTdI9tZHZfL4J_u-0",
-  authDomain: "matchday-44a3c.firebaseapp.com",
-  projectId: "matchday-44a3c",
-  storageBucket: "matchday-44a3c.firebasestorage.app",
-  messagingSenderId: "810548681671",
-  appId: "1:810548681671:web:1483c2f2b0baa9b49cd7e2",
-  measurementId: "G-R5M5NVBY92"
-};
+const firebaseConfigResp = await fetch("/firebase-applet-config.json", { cache: "no-store" });
+if (!firebaseConfigResp.ok) {
+  throw new Error(`Could not load firebase-applet-config.json (HTTP ${firebaseConfigResp.status})`);
+}
+const firebaseConfig = await firebaseConfigResp.json();
 
 const ADMIN_EMAIL = "ikshihab2002@gmail.com";
 const BKASH_PAYMENT_NUMBER = "01623729249";
@@ -49,8 +48,50 @@ const MAX_TOTAL_SLOTS_PER_USER = 4;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
+
+const OperationType = {
+  CREATE: "create",
+  UPDATE: "update",
+  DELETE: "delete",
+  LIST: "list",
+  GET: "get",
+  WRITE: "write"
+};
+
+function handleFirestoreError(error, operationType, path) {
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map((provider) => ({
+        providerId: provider.providerId,
+        email: provider.email
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, "test", "connection"));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("the client is offline")) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
+}
+testConnection();
 
 const state = {
   user: null,
@@ -97,6 +138,7 @@ const els = {
   forgotPasswordBtn: $("forgotPasswordBtn"),
   emailInput: $("email"),
   passwordInput: $("password"),
+  authErrorBox: $("authErrorBox"),
 
   playerProfileName: $("playerProfileName"),
   playerProfileEmail: $("playerProfileEmail"),
@@ -2608,17 +2650,21 @@ async function logActivity(action, match, details = {}) {
 
     await addDoc(collection(db, "activityLogs"), {
       action,
-      matchId: match?.id || "",
-      matchLabel: match?.label || "Match",
-      matchLocation: match?.location || "Venue",
+      matchId: String(match?.id || "").slice(0, 128),
+      matchLabel: String(match?.label || "Match").slice(0, 120),
+      matchLocation: String(match?.location || "Venue").slice(0, 200),
       actorUserId: actor.uid,
-      actorName: state.userProfile?.name || actor.displayName || actor.email?.split("@")[0] || "User",
-      actorEmail: actor.email || "",
+      actorName: String(state.userProfile?.name || actor.displayName || actor.email?.split("@")[0] || "User").slice(0, 120),
+      actorEmail: String(actor.email || "").slice(0, 180),
       ...details,
       createdAt: serverTimestamp()
     });
   } catch (err) {
-    console.error("Activity log failed:", err);
+    try {
+      handleFirestoreError(err, OperationType.CREATE, "activityLogs");
+    } catch {
+      // Activity logging should not interrupt the user's completed action.
+    }
   }
 }
 
@@ -2826,11 +2872,21 @@ function mapBookingToTrackerEntry(matchId, matchData = {}, booking = {}) {
 }
 
 async function loadAdminBookingTracker() {
-  const matchesSnap = await getDocs(collection(db, 'matches'));
+  let matchesSnap;
+  try {
+    matchesSnap = await getDocs(collection(db, 'matches'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'matches');
+  }
   const matchRows = matchesSnap.docs.map((docSnap) => ({ id: docSnap.id, data: docSnap.data() || {} }));
   const nested = await Promise.all(matchRows.map(async (row) => {
-    const bookingsSnap = await getDocs(collection(db, 'matches', row.id, 'bookings'));
-    return bookingsSnap.docs.map((docSnap) => mapBookingToTrackerEntry(row.id, row.data, docSnap.data() || {}));
+    const bookingsPath = `matches/${row.id}/bookings`;
+    try {
+      const bookingsSnap = await getDocs(collection(db, 'matches', row.id, 'bookings'));
+      return bookingsSnap.docs.map((docSnap) => mapBookingToTrackerEntry(row.id, row.data, docSnap.data() || {}));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, bookingsPath);
+    }
   }));
 
   return nested.flat().sort((a, b) => (b.createdAt?.toDate?.()?.getTime?.() || 0) - (a.createdAt?.toDate?.()?.getTime?.() || 0));
@@ -2847,6 +2903,7 @@ function renderAdminTrackerDashboard(items = []) {
 
 async function updateBookingPaymentState(matchId, userId, nextStatus = 'paid') {
   if (!matchId || !userId) return;
+  const bookingPath = `matches/${matchId}/bookings/${userId}`;
   try {
     let entry = (state.adminTrackerEntries || []).find((item) => String(item.matchId) === String(matchId) && String(item.targetUserId) === String(userId));
 
@@ -2876,8 +2933,8 @@ async function updateBookingPaymentState(matchId, userId, nextStatus = 'paid') {
     const entries = await loadAdminBookingTracker();
     renderAdminTrackerDashboard(entries);
   } catch (err) {
-    console.error(err);
     showToast(err.message || 'Could not update payment status.');
+    handleFirestoreError(err, OperationType.UPDATE, bookingPath);
   }
 }
 
@@ -2915,8 +2972,24 @@ function ensureLoginActivityLogged(user) {
     // ignore sessionStorage failures
   }
 }
+function showAuthError(html = "") {
+  if (!els.authErrorBox) return;
+  if (!html) {
+    els.authErrorBox.innerHTML = "";
+    els.authErrorBox.classList.add("hidden");
+    return;
+  }
+  els.authErrorBox.innerHTML = html;
+  els.authErrorBox.classList.remove("hidden");
+}
+
+function clearAuthError() {
+  showAuthError("");
+}
+
 function authUiMode(mode) {
   authMode = mode;
+  clearAuthError();
   const isLogin = mode === "login";
   els.loginTab.classList.toggle("active", isLogin);
   els.signupTab.classList.toggle("active", !isLogin);
@@ -2925,26 +2998,31 @@ function authUiMode(mode) {
 }
 
 async function ensureUserProfile(user) {
+  const userPath = `users/${user.uid}`;
   const userRef = doc(db, "users", user.uid);
-  const snap = await getDoc(userRef);
+  try {
+    const snap = await getDoc(userRef);
 
-  if (!snap.exists()) {
-    const role = user.email === ADMIN_EMAIL ? "admin" : "player";
-    const name = user.displayName || user.email?.split("@")[0] || "Player";
+    if (!snap.exists()) {
+      const role = user.email === ADMIN_EMAIL ? "admin" : "player";
+      const name = String(user.displayName || user.email?.split("@")[0] || "Player").trim().slice(0, 120) || "Player";
 
-    await setDoc(userRef, {
-      uid: user.uid,
-      name,
-      email: user.email || "",
-      phone: "",
-      photoURL: user.photoURL || "",
-      role,
-      createdAt: serverTimestamp()
-    });
+      await setDoc(userRef, {
+        uid: user.uid,
+        name,
+        email: String(user.email || "").slice(0, 180),
+        phone: "",
+        photoURL: String(user.photoURL || "").slice(0, 1024),
+        role,
+        createdAt: serverTimestamp()
+      });
+    }
+
+    const updated = await getDoc(userRef);
+    state.userProfile = updated.data();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, userPath);
   }
-
-  const updated = await getDoc(userRef);
-  state.userProfile = updated.data();
 }
 
 
@@ -3034,14 +3112,15 @@ function closeProfileModal() {
 
 async function saveProfile(e) {
   e.preventDefault();
+  const user = auth.currentUser;
+  if (!user) return;
+  const userPath = `users/${user.uid}`;
   try {
-    const user = auth.currentUser;
-    if (!user) return;
-
     const payload = {
-      name: els.profileName.value.trim() || "Player",
-      phone: els.profilePhone.value.trim(),
-      photoURL: els.profilePhotoUrl.value.trim()
+      name: (els.profileName.value.trim() || "Player").slice(0, 120),
+      phone: els.profilePhone.value.trim().slice(0, 40),
+      photoURL: els.profilePhotoUrl.value.trim().slice(0, 1024),
+      updatedAt: serverTimestamp()
     };
 
     await updateDoc(doc(db, "users", user.uid), payload);
@@ -3056,12 +3135,13 @@ async function saveProfile(e) {
     closeProfileModal();
     showToast("Profile updated.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Profile update failed.");
+    handleFirestoreError(err, OperationType.UPDATE, userPath);
   }
 }
 
 async function handleAuthSubmit() {
+  clearAuthError();
   const email = els.emailInput.value.trim();
   const password = els.passwordInput.value;
 
@@ -3083,6 +3163,14 @@ async function handleAuthSubmit() {
   } catch (err) {
     console.error(err);
 
+    if (err.code === "auth/operation-not-allowed") {
+      showToast("Email/password sign-in is disabled; use Google Sign-In below.");
+      showAuthError(
+        `Email &amp; Password sign-in is not enabled yet for project <code>${escapeHtml(firebaseConfig.projectId)}</code>. Use <strong>Continue with Google</strong> below, or enable Email/Password under Firebase Console &rarr; Authentication &rarr; Sign-in method.`
+      );
+      return;
+    }
+
     if (authMode === "login" && err.code === "auth/invalid-credential") {
       try {
         await createUserWithEmailAndPassword(auth, email, password);
@@ -3091,29 +3179,72 @@ async function handleAuthSubmit() {
         return;
       } catch (createErr) {
         console.error(createErr);
-        if (createErr.code === "auth/email-already-in-use") {
-          showToast("Email or password is incorrect.");
-        } else {
-          showToast(createErr.message || "Could not sign you in.");
-        }
+        const msg = createErr.code === "auth/email-already-in-use"
+          ? "Email or password is incorrect."
+          : (createErr.message || "Could not sign you in.");
+        showToast(msg);
+        showAuthError(escapeHtml(msg));
         return;
       }
     }
 
-    if (err.code === "auth/email-already-in-use") showToast("This email is already registered.");
-    else if (err.code === "auth/invalid-credential") showToast("Email or password is incorrect.");
-    else showToast(err.message || "Could not sign you in.");
+    const msg = err.code === "auth/email-already-in-use"
+      ? "This email is already registered."
+      : err.code === "auth/invalid-credential"
+        ? "Email or password is incorrect."
+        : (err.message || "Could not sign you in.");
+    showToast(msg);
+    showAuthError(escapeHtml(msg));
   }
 }
 
 async function handleGoogleLogin() {
+  clearAuthError();
+  setButtonLoading(els.googleBtn, true, "Connecting...");
   try {
     await signInWithPopup(auth, googleProvider);
     showToast("Logged in with Google.");
     await routeAfterLogin(auth.currentUser);
   } catch (err) {
     console.error(err);
-    showToast(err.message || "Google sign-in failed.");
+    const code = String(err?.code || "");
+
+    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+      try {
+        showToast("Popup was blocked; redirecting to Google sign-in...");
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      } catch (redirectErr) {
+        console.error(redirectErr);
+        const msg = redirectErr?.message || "Google redirect sign-in failed.";
+        showToast(msg);
+        showAuthError(escapeHtml(msg));
+        return;
+      }
+    }
+
+    if (code === "auth/unauthorized-domain") {
+      const host = window.location.hostname || "this domain";
+      showToast("Google sign-in blocked: domain not authorized in Firebase.");
+      showAuthError(
+        `Google sign-in is blocked because <code>${escapeHtml(host)}</code> is not listed in Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains for project <code>${escapeHtml(firebaseConfig.projectId)}</code>. Add it there, or sign in with Email &amp; Password above.`
+      );
+      return;
+    }
+
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      const msg = "Google sign-in popup was closed before completing.";
+      showToast(msg);
+      showAuthError(escapeHtml(msg));
+      return;
+    }
+
+    const msg = err?.message || "Google sign-in failed.";
+    showToast(msg);
+    showAuthError(escapeHtml(msg));
+  } finally {
+    setButtonLoading(els.googleBtn, false);
+    injectUiIcons();
   }
 }
 
@@ -3231,12 +3362,23 @@ function renderMyBookings(items = []) {
   animateListEntrance(els.myBookingsList, ".announcement-card");
 }
 async function fetchMyBookingsFallback(userId) {
-  const matchesSnap = await getDocs(collection(db, "matches"));
+  let matchesSnap;
+  try {
+    matchesSnap = await getDocs(collection(db, "matches"));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, "matches");
+  }
   const rows = [];
 
   for (const matchDoc of matchesSnap.docs) {
     const match = matchDoc.data() || {};
-    const bookingSnap = await getDoc(doc(db, "matches", matchDoc.id, "bookings", userId));
+    const bookingPath = `matches/${matchDoc.id}/bookings/${userId}`;
+    let bookingSnap;
+    try {
+      bookingSnap = await getDoc(doc(db, "matches", matchDoc.id, "bookings", userId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, bookingPath);
+    }
     if (!bookingSnap.exists()) continue;
     rows.push({
       id: `${matchDoc.id}-${userId}`,
@@ -3272,15 +3414,9 @@ function listenMyBookings(userId) {
         if (els.myBookingsList) els.myBookingsList.innerHTML = `<div class="empty-box">Could not load booking history.</div>`;
       }
     },
-    async (err) => {
-      console.error(err);
-      try {
-        const rows = await fetchMyBookingsFallback(userId);
-        renderMyBookings(rows);
-      } catch (fallbackErr) {
-        console.error(fallbackErr);
-        if (els.myBookingsList) els.myBookingsList.innerHTML = `<div class="empty-box">Could not load booking history.</div>`;
-      }
+    (err) => {
+      if (els.myBookingsList) els.myBookingsList.innerHTML = `<div class="empty-box">Could not load booking history.</div>`;
+      handleFirestoreError(err, OperationType.LIST, "matches");
     }
   );
 }
@@ -3348,6 +3484,7 @@ function updateHero(match, bookings) {
 
 function listenBookingsForMatch(matchId) {
   if (els.playersList) els.playersList.innerHTML = `<div class="empty-box loading-state">Loading players list...</div>`;
+  const bookingsPath = `matches/${matchId}/bookings`;
   state.bookingsUnsub?.();
   state.bookingsUnsub = onSnapshot(
     collection(db, "matches", matchId, "bookings"),
@@ -3357,8 +3494,8 @@ function listenBookingsForMatch(matchId) {
       updateHero(state.featuredMatch, bookings);
     },
     (err) => {
-      console.error(err);
       showToast("Could not load bookings.");
+      handleFirestoreError(err, OperationType.LIST, bookingsPath);
     }
   );
 }
@@ -3406,9 +3543,9 @@ function listenFeaturedMatches() {
     state.featuredMatch = top;
     listenBookingsForMatch(top.id);
   }, (err) => {
-    console.error(err);
     if (els.playersList) els.playersList.innerHTML = `<div class="empty-box">Could not load match right now.</div>`;
     if (els.matchTeamsBoard) els.matchTeamsBoard.innerHTML = `<div class="empty-box">Could not load teams right now.</div>`;
+    handleFirestoreError(err, OperationType.LIST, 'matches');
   });
 }
 
@@ -3455,8 +3592,8 @@ function listenAnnouncements(target, isAdmin = false) {
       }
     },
     (err) => {
-      console.error(err);
       target.innerHTML = `<div class="empty-box">Could not load announcements right now.</div>`;
+      handleFirestoreError(err, OperationType.LIST, "announcements");
     }
   );
 }
@@ -3532,7 +3669,7 @@ async function bookMatchDirect({ bkashConfirmed = false, bkashLast3 = "" } = {})
     }
 
     const previousNames = Array.isArray(existingData?.extraPlayerNames) ? existingData.extraPlayerNames : [];
-    const combinedExtraNames = [...previousNames, ...extraNames].slice(0, MAX_TOTAL_SLOTS_PER_USER - 1);
+    const combinedExtraNames = [...previousNames, ...extraNames].map((n) => String(n).slice(0, 120)).slice(0, MAX_TOTAL_SLOTS_PER_USER - 1);
     const unitFee = Number(match.slotFee || 0);
     const totalFee = unitFee * newSlots;
     const p = state.userProfile || {};
@@ -3543,14 +3680,14 @@ async function bookMatchDirect({ bkashConfirmed = false, bkashLast3 = "" } = {})
 
     await setDoc(bookingRef, {
       userId: user.uid,
-      email: user.email || "",
-      name: p.name || user.displayName || user.email?.split("@")[0] || "Player",
+      email: String(user.email || "").slice(0, 180),
+      name: String(p.name || user.displayName || user.email?.split("@")[0] || "Player").slice(0, 120),
       paymentMethod: selectedPayment,
       paymentStatus,
       dueAmount,
       paidAmount,
-      matchLabel: match.label || "Match",
-      matchLocation: match.location || "Venue",
+      matchLabel: String(match.label || "Match").slice(0, 120),
+      matchLocation: String(match.location || "Venue").slice(0, 200),
       bkashLast3: selectedPayment === "bKash" ? String(bkashLast3 || existingData?.bkashLast3 || "") : "",
       slotFee: unitFee,
       slots: newSlots,
@@ -3562,14 +3699,14 @@ async function bookMatchDirect({ bkashConfirmed = false, bkashLast3 = "" } = {})
 
     await logActivity("booked", match, {
       targetUserId: user.uid,
-      targetName: p.name || user.displayName || "",
-      targetEmail: user.email || "",
+      targetName: String(p.name || user.displayName || "").slice(0, 120),
+      targetEmail: String(user.email || "").slice(0, 180),
       paymentMethod: selectedPayment,
       paymentStatus,
       dueAmount,
       paidAmount,
-      matchLabel: match.label || "Match",
-      matchLocation: match.location || "Venue",
+      matchLabel: String(match.label || "Match").slice(0, 120),
+      matchLocation: String(match.location || "Venue").slice(0, 200),
       slotFee: unitFee,
       slotsAdded: requestedSlots,
       totalSlotsForUser: newSlots,
@@ -3584,7 +3721,7 @@ async function bookMatchDirect({ bkashConfirmed = false, bkashLast3 = "" } = {})
     if (els.heroSlotQty) els.heroSlotQty.value = "1";
     renderExtraPlayerFields();
     refreshBookingPreview();
-  injectUiIcons();
+    injectUiIcons();
     openReceiptModal({
       venue: match.location || "Venue",
       when: formatMatchDate(match.date, match.time),
@@ -3597,15 +3734,17 @@ async function bookMatchDirect({ bkashConfirmed = false, bkashLast3 = "" } = {})
       dueAmount
     });
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Booking failed.");
+    const mId = state.featuredMatch?.id || "unknown";
+    const uId = auth.currentUser?.uid || "unknown";
+    handleFirestoreError(err, OperationType.WRITE, `matches/${mId}/bookings/${uId}`);
   }
 }
 
 async function cancelBookingDirect() {
+  const user = auth.currentUser;
+  const match = state.featuredMatch;
   try {
-    const user = auth.currentUser;
-    const match = state.featuredMatch;
     if (!user) {
       showToast("Please log in first.");
       return;
@@ -3630,14 +3769,14 @@ async function cancelBookingDirect() {
 
     await logActivity("cancelled", match, {
       targetUserId: user.uid,
-      targetName: booking.name || state.userProfile?.name || user.displayName || "",
-      targetEmail: booking.email || user.email || "",
+      targetName: String(booking.name || state.userProfile?.name || user.displayName || "").slice(0, 120),
+      targetEmail: String(booking.email || user.email || "").slice(0, 180),
       paymentMethod: booking.paymentMethod || ""
     });
     showToast("Your slot has been cancelled.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Cancel failed.");
+    handleFirestoreError(err, OperationType.DELETE, `matches/${match?.id || "unknown"}/bookings/${user?.uid || "unknown"}`);
   }
 }
 
@@ -3651,32 +3790,32 @@ async function kickPlayerDirect(matchId, userId) {
 
     await logActivity("removed_by_admin", state.featuredMatch || { id: matchId }, {
       targetUserId: userId,
-      targetName: booking.name || "",
-      targetEmail: booking.email || "",
+      targetName: String(booking.name || "").slice(0, 120),
+      targetEmail: String(booking.email || "").slice(0, 180),
       paymentMethod: booking.paymentMethod || ""
     });
     showToast("Player removed.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Could not remove player.");
+    handleFirestoreError(err, OperationType.DELETE, `matches/${matchId}/bookings/${userId}`);
   }
 }
 
 async function createMatch(e) {
   e.preventDefault();
   try {
-    const location = els.adminVenue.value.trim();
-    const date = els.adminDate.value;
-    const time = els.adminTime.value;
-    const totalSlots = Number(els.adminSlots.value);
+    const location = els.adminVenue.value.trim().slice(0, 200);
+    const date = els.adminDate.value.slice(0, 20);
+    const time = els.adminTime.value.slice(0, 20);
+    const totalSlots = Math.floor(Number(els.adminSlots.value));
     const slotFee = Number(els.adminFee.value);
     const latitude = Number(els.adminLat.value);
     const longitude = Number(els.adminLng.value);
-    const mapImage = els.adminMapImage.value.trim();
-    const label = els.adminLabel.value.trim() || "Match";
-    const photoUrls = parsePhotoUrls(els.adminPhotos?.value);
+    const mapImage = els.adminMapImage.value.trim().slice(0, 1024);
+    const label = (els.adminLabel.value.trim() || "Match").slice(0, 120);
+    const photoUrls = parsePhotoUrls(els.adminPhotos?.value).slice(0, 10).map((u) => u.slice(0, 1024));
 
-    if (!location || !date || !time || !totalSlots || Number.isNaN(slotFee) || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !mapImage) {
+    if (!location || !date || !time || !totalSlots || totalSlots < 1 || Number.isNaN(slotFee) || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !mapImage) {
       showToast("Please complete all match details.");
       return;
     }
@@ -3702,8 +3841,8 @@ async function createMatch(e) {
     els.adminMapCoords.textContent = "";
     showToast("Match session published.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Could not create match.");
+    handleFirestoreError(err, OperationType.CREATE, "matches");
   }
 }
 
@@ -3712,56 +3851,62 @@ function renderAdminMatchTeamBoard(match = {}, roster = []) {
 }
 
 async function addManualPlayerDirect(matchId, payload = {}) {
-  const name = String(payload.name || '').trim();
+  const name = String(payload.name || '').trim().slice(0, 120);
   if (!name) {
     showToast('Enter a player name first.');
     return;
   }
 
-  const matchSnap = await getDoc(doc(db, 'matches', matchId));
-  if (!matchSnap.exists()) {
-    showToast('Match not found.');
-    return;
-  }
-
-  const match = matchSnap.data() || {};
-  const extraPlayerNames = String(payload.extraPlayers || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .slice(0, MAX_TOTAL_SLOTS_PER_USER - 1);
-  const slots = 1 + extraPlayerNames.length;
-  const paymentMethod = payload.paymentMethod || 'On-spot';
-  const requestedPaid = String(payload.paymentState || 'unpaid').toLowerCase() === 'paid';
-  const paymentStatus = requestedPaid ? 'paid' : getUnpaidBookingStatus(paymentMethod);
-  const totalFee = Number(match.slotFee || 0) * slots;
-  const amounts = syncStoredPaymentTotals({ paymentMethod }, totalFee, paymentStatus);
   const manualId = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const bookingPath = `matches/${matchId}/bookings/${manualId}`;
+  try {
+    const matchSnap = await getDoc(doc(db, 'matches', matchId));
+    if (!matchSnap.exists()) {
+      showToast('Match not found.');
+      return;
+    }
 
-  await setDoc(doc(db, 'matches', matchId, 'bookings', manualId), {
-    userId: manualId,
-    email: String(payload.email || '').trim(),
-    name,
-    paymentMethod,
-    paymentStatus,
-    dueAmount: amounts.dueAmount,
-    paidAmount: amounts.paidAmount,
-    matchLabel: match.label || 'Match',
-    matchLocation: match.location || 'Venue',
-    slotFee: Number(match.slotFee || 0),
-    slots,
-    extraPlayerNames,
-    totalFee,
-    manualEntry: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  });
+    const match = matchSnap.data() || {};
+    const extraPlayerNames = String(payload.extraPlayers || '')
+      .split(',')
+      .map((item) => item.trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, MAX_TOTAL_SLOTS_PER_USER - 1);
+    const slots = 1 + extraPlayerNames.length;
+    const paymentMethod = payload.paymentMethod || 'On-spot';
+    const requestedPaid = String(payload.paymentState || 'unpaid').toLowerCase() === 'paid';
+    const paymentStatus = requestedPaid ? 'paid' : getUnpaidBookingStatus(paymentMethod);
+    const totalFee = Number(match.slotFee || 0) * slots;
+    const amounts = syncStoredPaymentTotals({ paymentMethod }, totalFee, paymentStatus);
 
-  showToast('Player added to the match.');
+    await setDoc(doc(db, 'matches', matchId, 'bookings', manualId), {
+      userId: manualId,
+      email: String(payload.email || '').trim().slice(0, 180),
+      name,
+      paymentMethod,
+      paymentStatus,
+      dueAmount: amounts.dueAmount,
+      paidAmount: amounts.paidAmount,
+      matchLabel: String(match.label || 'Match').slice(0, 120),
+      matchLocation: String(match.location || 'Venue').slice(0, 200),
+      slotFee: Number(match.slotFee || 0),
+      slots,
+      extraPlayerNames,
+      totalFee,
+      manualEntry: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+
+    showToast('Player added to the match.');
+  } catch (err) {
+    showToast(err.message || 'Could not add player.');
+    handleFirestoreError(err, OperationType.CREATE, bookingPath);
+  }
 }
 
 async function updateMatchCapacityDirect(matchId, nextTotal, bookedCount) {
-  const totalSlots = Math.max(Number(nextTotal || 0), 0);
+  const totalSlots = Math.max(Math.floor(Number(nextTotal || 0)), 0);
   if (!totalSlots) {
     showToast('Enter a valid slot total.');
     return;
@@ -3770,53 +3915,72 @@ async function updateMatchCapacityDirect(matchId, nextTotal, bookedCount) {
     showToast(`Slots cannot go below ${bookedCount} booked spot(s).`);
     return;
   }
-  await updateDoc(doc(db, 'matches', matchId), {
-    totalSlots,
-    updatedAt: serverTimestamp()
-  });
-  showToast('Match slots updated.');
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      totalSlots,
+      updatedAt: serverTimestamp()
+    });
+    showToast('Match slots updated.');
+  } catch (err) {
+    showToast(err.message || 'Could not update slots.');
+    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
+  }
 }
 
 async function updateMatchStatusDirect(matchId, nextStatus = 'open') {
-  await updateDoc(doc(db, 'matches', matchId), {
-    status: nextStatus,
-    updatedAt: serverTimestamp()
-  });
-  showToast(`Match marked ${getMatchStatusLabel(nextStatus).toLowerCase()}.`);
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      status: nextStatus,
+      updatedAt: serverTimestamp()
+    });
+    showToast(`Match marked ${getMatchStatusLabel(nextStatus).toLowerCase()}.`);
+  } catch (err) {
+    showToast(err.message || 'Could not update match status.');
+    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
+  }
 }
 
 async function deleteMatchDirect(matchId) {
   if (!window.confirm('Delete this match and all its bookings?')) return;
+  try {
+    const bookingsSnap = await getDocs(collection(db, 'matches', matchId, 'bookings'));
+    await Promise.all(bookingsSnap.docs.map((docSnap) => deleteDoc(docSnap.ref)));
+    await deleteDoc(doc(db, 'matches', matchId));
 
-  const bookingsSnap = await getDocs(collection(db, 'matches', matchId, 'bookings'));
-  await Promise.all(bookingsSnap.docs.map((docSnap) => deleteDoc(docSnap.ref)));
-  await deleteDoc(doc(db, 'matches', matchId));
-
-  if (state.adminSelectedMatchId === matchId) {
-    state.adminSelectedMatchId = '';
-    state.adminTrackerFilter = 'all';
+    if (state.adminSelectedMatchId === matchId) {
+      state.adminSelectedMatchId = '';
+      state.adminTrackerFilter = 'all';
+    }
+    showToast('Match deleted.');
+  } catch (err) {
+    showToast(err.message || 'Could not delete match.');
+    handleFirestoreError(err, OperationType.DELETE, `matches/${matchId}`);
   }
-  showToast('Match deleted.');
 }
 
 async function assignRosterTeamDirect(matchId, entryKey, nextTeam = '') {
   const matchRef = doc(db, 'matches', matchId);
-  const matchSnap = await getDoc(matchRef);
-  if (!matchSnap.exists()) return;
+  try {
+    const matchSnap = await getDoc(matchRef);
+    if (!matchSnap.exists()) return;
 
-  const match = matchSnap.data() || {};
-  const nextAssignments = match.teamAssignments && typeof match.teamAssignments === 'object'
-    ? { ...match.teamAssignments }
-    : {};
-  const normalized = String(nextTeam || '').toUpperCase();
+    const match = matchSnap.data() || {};
+    const nextAssignments = match.teamAssignments && typeof match.teamAssignments === 'object'
+      ? { ...match.teamAssignments }
+      : {};
+    const normalized = String(nextTeam || '').toUpperCase();
 
-  if (normalized === 'A' || normalized === 'B') nextAssignments[entryKey] = normalized;
-  else delete nextAssignments[entryKey];
+    if (normalized === 'A' || normalized === 'B') nextAssignments[entryKey] = normalized;
+    else delete nextAssignments[entryKey];
 
-  await updateDoc(matchRef, {
-    teamAssignments: nextAssignments,
-    updatedAt: serverTimestamp()
-  });
+    await updateDoc(matchRef, {
+      teamAssignments: nextAssignments,
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    showToast(err.message || 'Could not assign team.');
+    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
+  }
 }
 
 async function autoDivideMatchTeamsDirect(matchId, roster = []) {
@@ -3832,55 +3996,88 @@ async function autoDivideMatchTeamsDirect(matchId, roster = []) {
       nextAssignments[player.entryKey] = index % 2 === 0 ? 'A' : 'B';
     });
 
-  await updateDoc(doc(db, 'matches', matchId), {
-    teamAssignments: nextAssignments,
-    updatedAt: serverTimestamp()
-  });
-  showToast('Teams divided.');
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      teamAssignments: nextAssignments,
+      updatedAt: serverTimestamp()
+    });
+    showToast('Teams divided.');
+  } catch (err) {
+    showToast(err.message || 'Could not divide teams.');
+    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
+  }
 }
 
 async function clearMatchTeamsDirect(matchId) {
-  await updateDoc(doc(db, 'matches', matchId), {
-    teamAssignments: {},
-    updatedAt: serverTimestamp()
-  });
-  showToast('Teams cleared.');
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      teamAssignments: {},
+      updatedAt: serverTimestamp()
+    });
+    showToast('Teams cleared.');
+  } catch (err) {
+    showToast(err.message || 'Could not clear teams.');
+    handleFirestoreError(err, OperationType.UPDATE, `matches/${matchId}`);
+  }
 }
 
 async function removeRosterEntryDirect(matchId, userId, options = {}) {
+  const bookingPath = `matches/${matchId}/bookings/${userId}`;
   const bookingRef = doc(db, 'matches', matchId, 'bookings', userId);
-  const bookingSnap = await getDoc(bookingRef);
-  if (!bookingSnap.exists()) {
-    showToast('Player booking not found.');
-    return;
-  }
-
-  const booking = bookingSnap.data() || {};
-  const slots = Math.max(Number(booking.slots || 1), 1);
-  const extraPlayerNames = Array.isArray(booking.extraPlayerNames) ? [...booking.extraPlayerNames] : [];
-  const isPrimary = options.isPrimary === true;
-  const guestIndex = Number(options.guestIndex);
-  const slotFee = Number(booking.slotFee || 0);
-
-  if (isPrimary) {
-    if (slots <= 1) {
-      await deleteDoc(bookingRef);
-      showToast('Player removed.');
+  try {
+    const bookingSnap = await getDoc(bookingRef);
+    if (!bookingSnap.exists()) {
+      showToast('Player booking not found.');
       return;
     }
 
-    const nextPrimary = extraPlayerNames.shift();
-    if (!nextPrimary) {
-      await deleteDoc(bookingRef);
-      showToast('Booking removed.');
+    const booking = bookingSnap.data() || {};
+    const slots = Math.max(Number(booking.slots || 1), 1);
+    const extraPlayerNames = Array.isArray(booking.extraPlayerNames) ? [...booking.extraPlayerNames] : [];
+    const isPrimary = options.isPrimary === true;
+    const guestIndex = Number(options.guestIndex);
+    const slotFee = Number(booking.slotFee || 0);
+
+    if (isPrimary) {
+      if (slots <= 1) {
+        await deleteDoc(bookingRef);
+        showToast('Player removed.');
+        return;
+      }
+
+      const nextPrimary = extraPlayerNames.shift();
+      if (!nextPrimary) {
+        await deleteDoc(bookingRef);
+        showToast('Booking removed.');
+        return;
+      }
+
+      const nextSlots = Math.max(slots - 1, 1);
+      const totalFee = slotFee * nextSlots;
+      const amounts = syncStoredPaymentTotals(booking, totalFee, booking.paymentStatus || getUnpaidBookingStatus(booking.paymentMethod || 'On-spot'));
+      await updateDoc(bookingRef, {
+        name: String(nextPrimary).slice(0, 120),
+        slots: nextSlots,
+        extraPlayerNames,
+        totalFee,
+        paidAmount: amounts.paidAmount,
+        dueAmount: amounts.dueAmount,
+        updatedAt: serverTimestamp()
+      });
+      showToast('Primary player removed and roster updated.');
       return;
     }
 
+    if (!Number.isInteger(guestIndex) || guestIndex < 0) {
+      showToast('Guest player not found.');
+      return;
+    }
+
+    extraPlayerNames.splice(guestIndex, 1);
     const nextSlots = Math.max(slots - 1, 1);
     const totalFee = slotFee * nextSlots;
     const amounts = syncStoredPaymentTotals(booking, totalFee, booking.paymentStatus || getUnpaidBookingStatus(booking.paymentMethod || 'On-spot'));
     await updateDoc(bookingRef, {
-      name: nextPrimary,
       slots: nextSlots,
       extraPlayerNames,
       totalFee,
@@ -3888,28 +4085,11 @@ async function removeRosterEntryDirect(matchId, userId, options = {}) {
       dueAmount: amounts.dueAmount,
       updatedAt: serverTimestamp()
     });
-    showToast('Primary player removed and roster updated.');
-    return;
+    showToast('Player removed from the roster.');
+  } catch (err) {
+    showToast(err.message || 'Could not update roster.');
+    handleFirestoreError(err, OperationType.UPDATE, bookingPath);
   }
-
-  if (!Number.isInteger(guestIndex) || guestIndex < 0) {
-    showToast('Guest player not found.');
-    return;
-  }
-
-  extraPlayerNames.splice(guestIndex, 1);
-  const nextSlots = Math.max(slots - 1, 1);
-  const totalFee = slotFee * nextSlots;
-  const amounts = syncStoredPaymentTotals(booking, totalFee, booking.paymentStatus || getUnpaidBookingStatus(booking.paymentMethod || 'On-spot'));
-  await updateDoc(bookingRef, {
-    slots: nextSlots,
-    extraPlayerNames,
-    totalFee,
-    paidAmount: amounts.paidAmount,
-    dueAmount: amounts.dueAmount,
-    updatedAt: serverTimestamp()
-  });
-  showToast('Player removed from the roster.');
 }
 
 function renderAdminMatchesFromCache() {
@@ -4169,8 +4349,8 @@ function listenAdminMatches() {
       renderAdminMatchesFromCache();
     },
     (err) => {
-      console.error(err);
       if (els.adminMatchesList) els.adminMatchesList.innerHTML = `<div class="empty-box">Could not load matches right now.</div>`;
+      handleFirestoreError(err, OperationType.LIST, 'matches');
     }
   );
 }
@@ -4179,7 +4359,7 @@ async function editAnnouncement(id) {
   try {
     const nextText = window.prompt("Edit announcement:");
     if (nextText === null) return;
-    const text = nextText.trim();
+    const text = nextText.trim().slice(0, 1000);
     if (!text) {
       showToast("Announcement cannot be empty.");
       return;
@@ -4191,8 +4371,8 @@ async function editAnnouncement(id) {
     });
     showToast("Announcement updated.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Could not update announcement.");
+    handleFirestoreError(err, OperationType.UPDATE, `announcements/${id}`);
   }
 }
 
@@ -4202,15 +4382,15 @@ async function deleteAnnouncement(id) {
     await deleteDoc(doc(db, "announcements", id));
     showToast("Announcement deleted.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Could not delete announcement.");
+    handleFirestoreError(err, OperationType.DELETE, `announcements/${id}`);
   }
 }
 
 async function postAnnouncement(e) {
   e.preventDefault();
   try {
-    const text = els.announcementText.value.trim();
+    const text = els.announcementText.value.trim().slice(0, 1000);
     if (!text) {
       showToast("Write an announcement.");
       return;
@@ -4224,8 +4404,8 @@ async function postAnnouncement(e) {
     els.announcementForm.reset();
     showToast("Announcement posted.");
   } catch (err) {
-    console.error(err);
     showToast(err.message || "Could not post announcement.");
+    handleFirestoreError(err, OperationType.CREATE, "announcements");
   }
 }
 
@@ -4335,6 +4515,25 @@ initPaymentSwitch();
 authUiMode("login");
 refreshBookingPreview();
   injectUiIcons();
+
+getRedirectResult(auth)
+  .then((result) => {
+    if (result?.user) {
+      clearAuthError();
+      showToast("Logged in with Google.");
+    }
+  })
+  .catch((err) => {
+    console.error(err);
+    if (err?.code === "auth/unauthorized-domain") {
+      const host = window.location.hostname || "this domain";
+      showAuthError(
+        `Google sign-in is blocked because <code>${escapeHtml(host)}</code> is not listed in Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains for project <code>${escapeHtml(firebaseConfig.projectId)}</code>. Add it there, or sign in with Email &amp; Password above.`
+      );
+    } else if (err?.message) {
+      showAuthError(escapeHtml(err.message));
+    }
+  });
 
 onAuthStateChanged(auth, async (user) => {
   stopLiveListeners();

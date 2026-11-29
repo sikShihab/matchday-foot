@@ -2,38 +2,326 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Global safety net: deny everything unless explicitly permitted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return request.auth.token.email == "ikshihab2002@gmail.com";
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == "ikshihab2002@gmail.com";
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidStringList(listVal, maxItems) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 120));
+    }
+
+    // ---- Validation Blueprints ----
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidString(data.name, 1, 120)
+        && isValidString(data.email, 0, 180)
+        && isValidOptionalString(data, 'phone', 40)
+        && isValidOptionalString(data, 'photoURL', 1024)
+        && data.role in ['player', 'admin']
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll([
+          'location', 'date', 'time', 'totalSlots', 'slotFee',
+          'latitude', 'longitude', 'mapImage', 'label', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'location', 'date', 'time', 'totalSlots', 'slotFee',
+          'latitude', 'longitude', 'mapImage', 'label', 'photoUrls',
+          'status', 'teamAssignments', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.location, 1, 200)
+        && isValidString(data.date, 1, 20)
+        && isValidString(data.time, 1, 20)
+        && data.totalSlots is int
+        && data.totalSlots >= 1
+        && data.totalSlots <= 100
+        && data.slotFee is number
+        && data.slotFee >= 0
+        && data.slotFee <= 100000
+        && data.latitude is number
+        && data.latitude >= -90
+        && data.latitude <= 90
+        && data.longitude is number
+        && data.longitude >= -180
+        && data.longitude <= 180
+        && isValidString(data.mapImage, 1, 1024)
+        && isValidString(data.label, 1, 120)
+        && data.status in ['open', 'hold', 'closed']
+        && (!('photoUrls' in data) || isValidStringList(data.photoUrls, 10))
+        && (!('teamAssignments' in data) || (data.teamAssignments is map && data.teamAssignments.size() <= 100))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'paymentMethod', 'paymentStatus',
+          'dueAmount', 'paidAmount', 'slotFee', 'slots', 'totalFee',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'email', 'name', 'paymentMethod', 'paymentStatus',
+          'dueAmount', 'paidAmount', 'matchLabel', 'matchLocation',
+          'bkashLast3', 'slotFee', 'slots', 'extraPlayerNames',
+          'totalFee', 'manualEntry', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isValidOptionalString(data, 'email', 180)
+        && isValidString(data.name, 1, 120)
+        && data.paymentMethod in ['On-spot', 'bKash']
+        && data.paymentStatus in ['due', 'pending', 'paid']
+        && data.dueAmount is number && data.dueAmount >= 0 && data.dueAmount <= 500000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 500000
+        && isValidOptionalString(data, 'matchLabel', 120)
+        && isValidOptionalString(data, 'matchLocation', 200)
+        && isValidOptionalString(data, 'bkashLast3', 10)
+        && data.slotFee is number && data.slotFee >= 0 && data.slotFee <= 100000
+        && data.slots is int && data.slots >= 1 && data.slots <= 4
+        && (!('extraPlayerNames' in data) || isValidStringList(data.extraPlayerNames, 3))
+        && data.totalFee is number && data.totalFee >= 0 && data.totalFee <= 500000
+        && (!('manualEntry' in data) || data.manualEntry is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerBookingPayment(data) {
+      return (data.paymentMethod == 'On-spot'
+          && data.paymentStatus == 'due'
+          && data.paidAmount == 0
+          && data.dueAmount == data.totalFee)
+        || (data.paymentMethod == 'bKash'
+          && 'bkashLast3' in data
+          && data.bkashLast3 is string
+          && data.bkashLast3.matches('^[0-9]{3}$')
+          && (
+            (data.paymentStatus == 'paid' && data.paidAmount == data.totalFee && data.dueAmount == 0)
+            || (data.paymentStatus == 'pending' && data.paidAmount == 0 && data.dueAmount == data.totalFee)
+          ));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['text', 'createdAt'])
+        && data.keys().hasOnly(['text', 'createdAt', 'updatedAt'])
+        && isValidString(data.text, 1, 1000)
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['action', 'actorUserId', 'createdAt'])
+        && data.keys().hasOnly([
+          'action', 'matchId', 'matchLabel', 'matchLocation',
+          'actorUserId', 'actorName', 'actorEmail',
+          'targetUserId', 'targetName', 'targetEmail',
+          'paymentMethod', 'paymentStatus', 'dueAmount', 'paidAmount',
+          'slotFee', 'slotsAdded', 'totalSlotsForUser', 'totalFee',
+          'createdAt'
+        ])
+        && data.action in ['booked', 'cancelled', 'removed_by_admin', 'login']
+        && isValidOptionalString(data, 'matchId', 128)
+        && isValidOptionalString(data, 'matchLabel', 120)
+        && isValidOptionalString(data, 'matchLocation', 200)
+        && isValidId(data.actorUserId)
+        && isValidOptionalString(data, 'actorName', 120)
+        && isValidOptionalString(data, 'actorEmail', 180)
+        && isValidOptionalString(data, 'targetUserId', 128)
+        && isValidOptionalString(data, 'targetName', 120)
+        && isValidOptionalString(data, 'targetEmail', 180)
+        && isValidOptionalString(data, 'paymentMethod', 40)
+        && isValidOptionalString(data, 'paymentStatus', 40)
+        && (!('dueAmount' in data) || (data.dueAmount is number && data.dueAmount >= 0))
+        && (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0))
+        && (!('slotFee' in data) || (data.slotFee is number && data.slotFee >= 0))
+        && (!('slotsAdded' in data) || (data.slotsAdded is int && data.slotsAdded >= 0 && data.slotsAdded <= 10))
+        && (!('totalSlotsForUser' in data) || (data.totalSlotsForUser is int && data.totalSlotsForUser >= 0 && data.totalSlotsForUser <= 10))
+        && (!('totalFee' in data) || (data.totalFee is number && data.totalFee >= 0))
+        && data.createdAt == request.time;
+    }
+
+    // ---- Collection Rules ----
+
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if request.auth.uid == userId;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().role == 'player' || isAdmin());
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoURL', 'updatedAt']);
+
+      allow delete: if false;
     }
 
     match /matches/{matchId} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isAdmin();
+      allow get: if isSignedIn() && isValidId(matchId);
+      allow list: if isSignedIn() && (resource.data.status in ['open', 'hold', 'closed'] || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(matchId)
+        && isValidMatch(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(matchId)
+        && isValidMatch(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalSlots', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['teamAssignments', 'updatedAt'])
+        );
+
+      allow delete: if isAdmin() && isValidId(matchId);
 
       match /bookings/{bookingId} {
-        allow read: if isSignedIn();
-        allow create, update: if request.auth.uid == bookingId || isAdmin();
-        allow delete: if request.auth.uid == bookingId || isAdmin();
+        allow get: if isSignedIn() && isValidId(matchId) && isValidId(bookingId);
+        allow list: if isSignedIn() && resource.data.userId is string && resource.data.slots is int;
+
+        allow create: if isVerifiedUser()
+          && isValidId(matchId)
+          && isValidId(bookingId)
+          && isValidBooking(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/matches/$(matchId))
+          && (
+            (
+              bookingId == request.auth.uid
+              && incoming().userId == request.auth.uid
+              && (!('manualEntry' in incoming()) || incoming().manualEntry == false)
+              && isValidPlayerBookingPayment(incoming())
+              && get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'open'
+              && incoming().slotFee == get(/databases/$(database)/documents/matches/$(matchId)).data.slotFee
+            )
+            || isAdmin()
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(matchId)
+          && isValidId(bookingId)
+          && isValidBooking(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/matches/$(matchId))
+          && (
+            (
+              bookingId == request.auth.uid
+              && incoming().userId == request.auth.uid
+              && isValidPlayerBookingPayment(incoming())
+              && get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'open'
+              && incoming().slotFee == get(/databases/$(database)/documents/matches/$(matchId)).data.slotFee
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'paymentMethod', 'paymentStatus', 'dueAmount', 'paidAmount',
+                'matchLabel', 'matchLocation', 'bkashLast3', 'slotFee', 'slots',
+                'extraPlayerNames', 'totalFee', 'updatedAt'
+              ])
+            )
+            || (
+              isAdmin()
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paidAmount', 'dueAmount', 'updatedAt'])
+                || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slots', 'extraPlayerNames', 'totalFee', 'paidAmount', 'dueAmount', 'updatedAt'])
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(matchId)
+          && isValidId(bookingId)
+          && (bookingId == request.auth.uid || isAdmin());
       }
     }
 
     match /announcements/{announcementId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn() && resource.data.text is string;
+
+      allow create: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(announcementId);
     }
 
     match /activityLogs/{logId} {
-      allow create: if isSignedIn();
-      allow read: if isAdmin();
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().actorUserId == request.auth.uid;
+
+      allow update, delete: if false;
     }
   }
 }

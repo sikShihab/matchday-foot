@@ -1,0 +1,320 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered MatchDay player or administrator account profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt"]
+    },
+    "MatchSession": {
+      "title": "MatchSession",
+      "description": "Scheduled turf match session with capacity, pricing, venue coordinates, and team assignments.",
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "totalSlots": {
+          "type": "integer"
+        },
+        "slotFee": {
+          "type": "number"
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "mapImage": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoUrls": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "hold", "closed"]
+        },
+        "teamAssignments": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "location",
+        "date",
+        "time",
+        "totalSlots",
+        "slotFee",
+        "latitude",
+        "longitude",
+        "mapImage",
+        "label",
+        "status",
+        "createdAt"
+      ]
+    },
+    "MatchBooking": {
+      "title": "MatchBooking",
+      "description": "Player or admin-added manual slot reservation inside a match session.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["On-spot", "bKash"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["due", "pending", "paid"]
+        },
+        "dueAmount": {
+          "type": "number"
+        },
+        "paidAmount": {
+          "type": "number"
+        },
+        "matchLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "matchLocation": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bkashLast3": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "slotFee": {
+          "type": "number"
+        },
+        "slots": {
+          "type": "integer"
+        },
+        "extraPlayerNames": {
+          "type": "array"
+        },
+        "totalFee": {
+          "type": "number"
+        },
+        "manualEntry": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "paymentMethod",
+        "paymentStatus",
+        "dueAmount",
+        "paidAmount",
+        "slotFee",
+        "slots",
+        "totalFee",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Broadcast announcement posted by the club admin for players.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["text", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log entries for login, booking, cancellation, and admin roster actions.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["booked", "cancelled", "removed_by_admin", "login"]
+        },
+        "matchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "matchLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "matchLocation": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "actorUserId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "targetUserId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "dueAmount": {
+          "type": "number"
+        },
+        "paidAmount": {
+          "type": "number"
+        },
+        "slotFee": {
+          "type": "number"
+        },
+        "slotsAdded": {
+          "type": "integer"
+        },
+        "totalSlotsForUser": {
+          "type": "integer"
+        },
+        "totalFee": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "actorUserId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles containing PII (email, phone); readable only by owner or admin."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchSession" },
+      "description": "Turf match sessions created and managed by the admin, browsable by signed-in players."
+    },
+    "/matches/{matchId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/MatchBooking" },
+      "description": "Per-match slot bookings owned by the booking player (bookingId == uid) or created manually by admin."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Club announcements readable by signed-in users and writable only by admin."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only activity logs written by the authenticated actor and readable only by admin."
+    }
+  }
+}
