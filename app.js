@@ -2002,7 +2002,7 @@ async function loadFixtureLineup(fixtureId, triggerBtn) {
       return `
         <strong>${escapeHtml(teamName || "Team")}</strong>
         <ol class="lineup-list">
-          ${list.map((p) => `<li>${escapeHtml([p.number, p.name, p.position].filter(Boolean).join(" • "))}</li>`).join("")}
+          ${list.map((p) => `<li>${escapeHtml([p.number, p.name, p.position].filter(Boolean).join(" ï¿½ "))}</li>`).join("")}
         </ol>
       `;
     };

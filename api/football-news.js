@@ -59,7 +59,7 @@ async function loadFeed(feed) {
         publishedAt: pickTag(block, "pubDate") || pickTag(block, "dc:date"),
         source: feed.source,
         competition: "Football News",
-        thumbnail: pickImage(block, description) || `https://placehold.co/960x540/111318/f7f8fb?text=${encodeURIComponent(title || "Football News")}`
+        thumbnail: pickImage(block, description) || "/src/assets/images/turf_arena_card_1795938582959.jpg"
       };
     }).filter((item) => item.title && item.url);
   } finally {

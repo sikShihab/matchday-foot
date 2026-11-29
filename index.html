@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MatchDay</title>
+  <title>MatchDay — Turf Reservations & Live Football</title>
+  <meta name="description" content="Reserve football turf slots, track live soccer fixtures, and manage matchday squads." />
   <link rel="icon" type="image/svg+xml" href="assets/logo-placeholder.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
@@ -15,7 +16,9 @@
 <body>
   <div id="splash" class="splash">
     <div class="splash-card">
-      <div class="logo-mark">&#x26BD;</div>
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m12 7 3.2 2.3-1.2 3.7h-4L8.8 9.3 12 7Z"/><path d="M12 3v4M20.5 9.5l-5.3-.2M17.2 19.3l-3.2-6.3M6.8 19.3l3.2-6.3M3.5 9.5l5.3-.2"/></svg>
+      </div>
       <div>
         <div class="eyebrow">Turf reservations</div>
         <h1>MatchDay</h1>
@@ -25,17 +28,25 @@
 
   <header class="topbar">
     <div class="brand">
-      <div class="logo-mark">&#x26BD;</div>
-      <div>
-        <div class="eyebrow">Turf reservations</div>
-        <h1>MatchDay</h1>
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m12 7 3.2 2.3-1.2 3.7h-4L8.8 9.3 12 7Z"/><path d="M12 3v4M20.5 9.5l-5.3-.2M17.2 19.3l-3.2-6.3M6.8 19.3l3.2-6.3M3.5 9.5l5.3-.2"/></svg>
       </div>
+      <h1>MatchDay</h1>
     </div>
+
+    <nav id="topbarNav" class="topbar-nav hidden" aria-label="Primary navigation">
+      <button class="topbar-nav-link active" data-nav-target="liveScoreSection" type="button">Home</button>
+      <button class="topbar-nav-link" data-nav-target="fixturesSection" type="button">Live Soccer</button>
+      <button class="topbar-nav-link" data-nav-target="highlightsSection" type="button">News</button>
+      <button class="topbar-nav-link" data-nav-target="bookingsSection" type="button">Bookings</button>
+      <button class="topbar-nav-link" data-nav-target="quickContactSection" type="button">Contact</button>
+    </nav>
+
     <div class="topbar-actions">
-      <button id="profileBtn" class="ghost-btn hidden">Profile</button>
-      <button id="logoutBtn" class="ghost-btn hidden">Logout</button>
+      <button id="profileBtn" class="ghost-btn hidden" type="button">Profile</button>
+      <button id="logoutBtn" class="ghost-btn hidden" type="button">Logout</button>
       <div class="more-menu-wrap">
-        <button id="moreMenuBtn" class="ghost-btn" type="button" aria-label="Open quick menu">&#8942;</button>
+        <button id="moreMenuBtn" class="ghost-btn" type="button" aria-label="Open quick menu">&#9776;</button>
         <div id="moreMenuPanel" class="more-menu-panel hidden">
           <button class="more-menu-item" data-target="liveScoreSection" type="button">
             <span class="menu-item-icon" aria-hidden="true">Home</span>
@@ -73,77 +84,122 @@
 
   <main class="page">
     <div id="authView" class="view">
-      <section class="auth-shell">
-        <div class="auth-card">
-          <div class="tabs">
-            <button id="loginTab" class="tab active" type="button">Sign in</button>
-            <button id="signupTab" class="tab" type="button">Create account</button>
+      <div class="auth-layout">
+        <section class="auth-showcase">
+          <div class="auth-showcase-media">
+            <img src="/src/assets/images/football_close_turf_1795938581919.jpg" alt="Floodlit football turf pitch at night" class="auth-showcase-img" referrerPolicy="no-referrer" />
+            <div class="auth-showcase-scrim"></div>
+            <div class="auth-showcase-copy">
+              <div class="showcase-kicker">Football Turf &middot; Night Sessions</div>
+              <h2>Reserve the Pitch.<br />Own the Night.</h2>
+              <p>Lock in 6v6 turf slots with live squad rosters, instant bKash or on-spot check-in, and real-time match center coverage.</p>
+              <div class="amenities-row">
+                <span class="amenity-item">Artificial Grass</span>
+                <span class="amenity-item">Floodlit Arena</span>
+                <span class="amenity-item">Team Split</span>
+                <span class="amenity-item">Live Scores</span>
+              </div>
+            </div>
           </div>
-
-          <h3 id="authTitle">Welcome back</h3>
-          <p class="muted">Sign in to continue.</p>
-
-          <div class="form-group">
-            <label for="email">Email</label>
-            <input id="email" type="email" placeholder="you@example.com" />
-          </div>
-
-          <div class="form-group">
-            <label for="password">Password</label>
-            <input id="password" type="password" placeholder="Password" />
-          </div>
-
-          <div class="auth-actions">
-            <button id="authSubmitBtn" class="primary-btn" type="button">Sign in</button>
-            <button id="googleBtn" class="secondary-btn" type="button">Continue with Google</button>
-          </div>
-          <button id="forgotPasswordBtn" class="link-btn" type="button">Forgot password?</button>
-        </div>
-
-        <section class="panel-card auth-help">
-          <div class="panel-label">Need help?</div>
-          <h3>Contact</h3>
-          <div class="contact-links">
-            <a id="contactWhatsappLink" class="contact-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">
-              <span class="contact-logo wa" aria-hidden="true">
-                <svg viewBox="0 0 24 24" role="img"><path d="M20.52 3.48A11.82 11.82 0 0 0 12.08 0C5.52 0 .2 5.32.2 11.88c0 2.1.55 4.15 1.6 5.95L0 24l6.4-1.7a11.87 11.87 0 0 0 5.68 1.45h.01c6.56 0 11.88-5.32 11.88-11.88 0-3.17-1.23-6.15-3.45-8.39zM12.09 21.7h-.01a9.8 9.8 0 0 1-5-1.36l-.36-.22-3.8 1 1.02-3.7-.24-.38a9.78 9.78 0 0 1-1.5-5.18c0-5.43 4.43-9.86 9.88-9.86 2.64 0 5.12 1.02 6.97 2.9a9.8 9.8 0 0 1 2.9 6.96c0 5.45-4.43 9.88-9.86 9.88zm5.42-7.4c-.3-.15-1.77-.87-2.05-.96-.27-.1-.47-.15-.67.15-.2.3-.77.96-.95 1.16-.17.2-.35.22-.65.08-.3-.15-1.28-.47-2.43-1.5-.9-.8-1.5-1.8-1.67-2.1-.18-.3-.02-.45.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.5h-.57c-.2 0-.52.08-.8.37-.27.3-1.05 1.03-1.05 2.52 0 1.5 1.08 2.95 1.23 3.15.15.2 2.13 3.25 5.16 4.56.72.3 1.28.48 1.72.62.72.22 1.37.2 1.88.12.58-.08 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.08-.13-.27-.2-.57-.35z"/></svg>
-              </span>
-              <span>WhatsApp</span>
-            </a>
-            <a id="contactEmailLink" class="contact-link" href="mailto:ikshihab2002@gmail.com" aria-label="Email">
-              <span class="contact-logo mail" aria-hidden="true">
-                <svg viewBox="0 0 24 24" role="img"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h15A2.5 2.5 0 0 1 22 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5v-11zm2 .4v.14l8 5.28 8-5.28V6.9a.5.5 0 0 0-.5-.5h-15a.5.5 0 0 0-.5.5zm16 2.52-7.45 4.92a1 1 0 0 1-1.1 0L4 9.42V17.5a.5.5 0 0 0 .5.5h15a.5.5 0 0 0 .5-.5V9.42z"/></svg>
-              </span>
-              <span>Email</span>
-            </a>
-            <a id="contactFacebookLink" class="contact-link" href="https://www.facebook.com/shihabb.zz/" target="_blank" rel="noopener noreferrer" aria-label="Facebook">
-              <span class="contact-logo fb" aria-hidden="true">
-                <svg viewBox="0 0 24 24" role="img"><path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.87.25-1.46 1.5-1.46H16.7V4.9c-.3-.04-1.3-.1-2.47-.1-2.44 0-4.12 1.48-4.12 4.2V11H7.3v3h2.8v8h3.4z"/></svg>
-              </span>
-              <span>Facebook</span>
-            </a>
+          <div class="auth-arena-strip">
+            <img src="/src/assets/images/turf_arena_card_1795938582959.jpg" alt="6v6 outdoor turf field under stadium lights" class="auth-arena-thumb" referrerPolicy="no-referrer" />
+            <div class="auth-arena-meta">
+              <strong>Featured Turf Arenas</strong>
+              <span>Artificial grass pitches · Floodlights · Instant slot reservations</span>
+            </div>
           </div>
         </section>
-      </section>
+
+        <section class="auth-shell">
+          <div class="auth-card">
+            <div class="tabs">
+              <button id="loginTab" class="tab active" type="button">Sign in</button>
+              <button id="signupTab" class="tab" type="button">Create account</button>
+            </div>
+
+            <h3 id="authTitle">Welcome back</h3>
+            <p class="muted">Sign in to reserve your matchday slot.</p>
+
+            <div class="form-group">
+              <label for="email">Email</label>
+              <input id="email" type="email" placeholder="you@example.com" />
+            </div>
+
+            <div class="form-group">
+              <label for="password">Password</label>
+              <input id="password" type="password" placeholder="Password" />
+            </div>
+
+            <div class="auth-actions">
+              <button id="authSubmitBtn" class="primary-btn" type="button">Sign in</button>
+              <button id="googleBtn" class="secondary-btn" type="button">Continue with Google</button>
+            </div>
+            <button id="forgotPasswordBtn" class="link-btn" type="button">Forgot password?</button>
+          </div>
+
+          <section class="panel-card auth-help">
+            <div class="panel-label">Need help?</div>
+            <h3>Contact</h3>
+            <div class="contact-links">
+              <a id="contactWhatsappLink" class="contact-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp">
+                <span class="contact-logo wa" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" role="img"><path d="M20.52 3.48A11.82 11.82 0 0 0 12.08 0C5.52 0 .2 5.32.2 11.88c0 2.1.55 4.15 1.6 5.95L0 24l6.4-1.7a11.87 11.87 0 0 0 5.68 1.45h.01c6.56 0 11.88-5.32 11.88-11.88 0-3.17-1.23-6.15-3.45-8.39zM12.09 21.7h-.01a9.8 9.8 0 0 1-5-1.36l-.36-.22-3.8 1 1.02-3.7-.24-.38a9.78 9.78 0 0 1-1.5-5.18c0-5.43 4.43-9.86 9.88-9.86 2.64 0 5.12 1.02 6.97 2.9a9.8 9.8 0 0 1 2.9 6.96c0 5.45-4.43 9.88-9.86 9.88zm5.42-7.4c-.3-.15-1.77-.87-2.05-.96-.27-.1-.47-.15-.67.15-.2.3-.77.96-.95 1.16-.17.2-.35.22-.65.08-.3-.15-1.28-.47-2.43-1.5-.9-.8-1.5-1.8-1.67-2.1-.18-.3-.02-.45.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.5h-.57c-.2 0-.52.08-.8.37-.27.3-1.05 1.03-1.05 2.52 0 1.5 1.08 2.95 1.23 3.15.15.2 2.13 3.25 5.16 4.56.72.3 1.28.48 1.72.62.72.22 1.37.2 1.88.12.58-.08 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.08-.13-.27-.2-.57-.35z"/></svg>
+                </span>
+                <span>WhatsApp</span>
+              </a>
+              <a id="contactEmailLink" class="contact-link" href="mailto:ikshihab2002@gmail.com" aria-label="Email">
+                <span class="contact-logo mail" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" role="img"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h15A2.5 2.5 0 0 1 22 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 17.5v-11zm2 .4v.14l8 5.28 8-5.28V6.9a.5.5 0 0 0-.5-.5h-15a.5.5 0 0 0-.5.5zm16 2.52-7.45 4.92a1 1 0 0 1-1.1 0L4 9.42V17.5a.5.5 0 0 0 .5.5h15a.5.5 0 0 0 .5-.5V9.42z"/></svg>
+                </span>
+                <span>Email</span>
+              </a>
+              <a id="contactFacebookLink" class="contact-link" href="https://www.facebook.com/shihabb.zz/" target="_blank" rel="noopener noreferrer" aria-label="Facebook">
+                <span class="contact-logo fb" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" role="img"><path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.87.25-1.46 1.5-1.46H16.7V4.9c-.3-.04-1.3-.1-2.47-.1-2.44 0-4.12 1.48-4.12 4.2V11H7.3v3h2.8v8h3.4z"/></svg>
+                </span>
+                <span>Facebook</span>
+              </a>
+            </div>
+          </section>
+        </section>
+      </div>
     </div>
 
     <div id="playerView" class="view hidden">
       <section id="liveScoreSection" class="dashboard-grid">
         <section class="hero-match-card">
+          <div class="hero-media-head">
+            <img src="/src/assets/images/stadium_night_hero_1795938582494.jpg" alt="Floodlit turf pitch" class="hero-media-bg" referrerPolicy="no-referrer" />
+            <div class="hero-media-scrim"></div>
+            <div class="hero-media-copy">
+              <div id="heroBadge" class="hero-badge">Sunday Match Night</div>
+              <h2>MATCHDAY</h2>
+              <h3 id="heroVenue">Venue</h3>
+            </div>
+          </div>
+
           <div class="hero-overlay">
-            <div id="heroBadge" class="hero-badge">Sunday Match Night</div>
-            <h2>MATCHDAY</h2>
-            <h3 id="heroVenue">Venue</h3>
-            <img id="heroFieldImage" class="hero-field-image hidden" alt="Field location map" />
+            <img id="heroFieldImage" class="hero-field-image hidden" alt="Field location map" referrerPolicy="no-referrer" />
             <div id="heroMapWrap" class="hero-map-wrap hidden">
               <iframe id="heroMapFrame" class="hero-map-frame" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Venue map"></iframe>
               <a id="heroMapLink" class="hero-map-link" href="#" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
             </div>
             <div id="heroPhotoStrip" class="hero-photo-strip hidden"></div>
 
+            <div class="turf-amenities-block">
+              <div class="panel-label">Amenities</div>
+              <div class="amenities-row">
+                <span class="amenity-item">Artificial Grass</span>
+                <span class="amenity-item">Floodlit Turf</span>
+                <span class="amenity-item">Changing Room</span>
+                <span class="amenity-item">First-Aid</span>
+                <span class="amenity-item">6v6 / 7v7</span>
+              </div>
+            </div>
+
             <div class="stat-row">
               <div class="stat-box">
-                <div class="stat-label">Date & time</div>
+                <div class="stat-label">Date &amp; time</div>
                 <div id="heroDate" class="stat-value">TBD</div>
               </div>
               <div class="stat-box">
@@ -156,49 +212,52 @@
               </div>
             </div>
 
-            <div class="slot-header">
-              <span>Slot progress</span>
-              <span id="heroPercent">0%</span>
-            </div>
-            <div class="progress-track">
-              <div id="heroProgress" class="progress-fill"></div>
+            <div class="slot-progress-wrap">
+              <div class="slot-header">
+                <span>Slot progress</span>
+                <span id="heroPercent">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="heroProgress" class="progress-fill"></div>
+              </div>
+              <div id="heroSlotsText" class="slot-pill">NO MATCH</div>
             </div>
 
-            <div id="heroSlotsText" class="slot-pill">NO MATCH</div>
-
-            <div class="hero-actions">
-              <button id="heroBookBtn" class="primary-btn" type="button">Reserve slot</button>
-              <div class="hero-booking-cluster">
-                <button id="heroCancelBtn" class="secondary-btn hero-cancel-btn" type="button">Cancel slot</button>
-                <div class="slot-stepper" aria-label="Slot quantity">
-                  <div class="slot-stepper-copy">
-                    <span class="slot-stepper-label">Slots</span>
-                    <span class="slot-stepper-hint">Adjust booking</span>
-                  </div>
-                  <div class="slot-stepper-controls">
-                    <button id="heroQtyMinus" class="slot-stepper-btn" type="button" aria-label="Decrease slots">-</button>
-                    <input id="heroSlotQty" class="slot-stepper-input" type="number" min="1" max="4" value="1" inputmode="numeric" />
-                    <button id="heroQtyPlus" class="slot-stepper-btn" type="button" aria-label="Increase slots">+</button>
+            <div class="hero-booking-dock">
+              <div class="hero-actions">
+                <button id="heroBookBtn" class="primary-btn" type="button">Reserve slot</button>
+                <div class="hero-booking-cluster">
+                  <button id="heroCancelBtn" class="secondary-btn hero-cancel-btn" type="button">Cancel slot</button>
+                  <div class="slot-stepper" aria-label="Slot quantity">
+                    <div class="slot-stepper-copy">
+                      <span class="slot-stepper-label">Slots</span>
+                      <span class="slot-stepper-hint">Adjust booking</span>
+                    </div>
+                    <div class="slot-stepper-controls">
+                      <button id="heroQtyMinus" class="slot-stepper-btn" type="button" aria-label="Decrease slots">-</button>
+                      <input id="heroSlotQty" class="slot-stepper-input" type="number" min="1" max="4" value="1" inputmode="numeric" />
+                      <button id="heroQtyPlus" class="slot-stepper-btn" type="button" aria-label="Increase slots">+</button>
+                    </div>
                   </div>
                 </div>
+                <div id="heroPaymentSwitch" class="payment-switch" role="tablist" aria-label="Payment method">
+                  <button class="payment-switch-btn active" type="button" data-payment="On-spot">On-spot</button>
+                  <button class="payment-switch-btn" type="button" data-payment="bKash">bKash</button>
+                </div>
+                <select id="heroPaymentSelect" class="select-input payment-select-native" aria-hidden="true" tabindex="-1">
+                  <option value="On-spot">On-spot</option>
+                  <option value="bKash">bKash</option>
+                </select>
+                <button id="heroDownloadBtn" class="secondary-btn" type="button">Download match poster</button>
               </div>
-              <div id="heroPaymentSwitch" class="payment-switch" role="tablist" aria-label="Payment method">
-                <button class="payment-switch-btn active" type="button" data-payment="On-spot">On-spot</button>
-                <button class="payment-switch-btn" type="button" data-payment="bKash">bKash</button>
+              <div id="heroFeePreview" class="muted fee-preview">1 slot selected</div>
+              <div id="heroPaymentNotice" class="muted fee-preview">Amount shown is estimated and may change if slot count or payment method changes. On-spot payment stays due until paid.</div>
+              <div id="extraNamesWrap" class="form-group hidden">
+                <label>Player names for this booking</label>
+                <div class="extra-name-note">Primary slot holder (you)</div>
+                <input id="bookerPrimaryName" type="text" readonly />
+                <div id="extraPlayersList" class="extra-players-grid"></div>
               </div>
-              <select id="heroPaymentSelect" class="select-input payment-select-native" aria-hidden="true" tabindex="-1">
-                <option value="On-spot">On-spot</option>
-                <option value="bKash">bKash</option>
-              </select>
-              <button id="heroDownloadBtn" class="secondary-btn" type="button">Download match poster</button>
-            </div>
-            <div id="heroFeePreview" class="muted fee-preview">1 slot selected</div>
-            <div id="heroPaymentNotice" class="muted fee-preview">Amount shown is estimated and may change if slot count or payment method changes. On-spot payment stays due until paid.</div>
-            <div id="extraNamesWrap" class="form-group hidden">
-              <label>Player names for this booking</label>
-              <div class="extra-name-note">Primary slot holder (you)</div>
-              <input id="bookerPrimaryName" type="text" readonly />
-              <div id="extraPlayersList" class="extra-players-grid"></div>
             </div>
           </div>
         </section>

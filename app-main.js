@@ -343,6 +343,13 @@ function markActivePlayerMenu(pageId) {
     if (active) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
+  document.querySelectorAll(".topbar-nav-link").forEach((btn) => {
+    const targetId = btn.dataset.navTarget;
+    const active = targetId === pageId;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
 }
 
 function setPlayerPage(targetId, options = {}) {
@@ -407,11 +414,15 @@ function setView(view) {
     v.classList.remove("view-enter");
   });
 
+  const showPlayerMenu = view === els.playerView;
   const moreMenuWrap = els.moreMenuBtn?.closest(".more-menu-wrap");
   if (moreMenuWrap) {
-    const showPlayerMenu = view === els.playerView;
     moreMenuWrap.classList.toggle("hidden", !showPlayerMenu);
     if (!showPlayerMenu) closeMoreMenu();
+  }
+  const topbarNav = document.getElementById("topbarNav");
+  if (topbarNav) {
+    topbarNav.classList.toggle("hidden", !showPlayerMenu);
   }
 
   view.classList.remove("hidden");
@@ -688,6 +699,14 @@ function initMoreMenu() {
         openProfileModal();
         return;
       }
+      if (els.playerView?.classList.contains("hidden")) return;
+      setPlayerPage(targetId);
+    });
+  });
+
+  document.querySelectorAll(".topbar-nav-link").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.dataset.navTarget;
       if (els.playerView?.classList.contains("hidden")) return;
       setPlayerPage(targetId);
     });
@@ -1253,6 +1272,12 @@ function refreshBookingPreview() {
   }
 }
 
+function makeInlineBadgeSvg(label = "FC") {
+  const safe = String(label || "FC").replace(/[^a-zA-Z0-9]/g, "").slice(0, 3).toUpperCase() || "FC";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72"><rect width="72" height="72" rx="18" fill="#1C2019"/><rect x="1" y="1" width="70" height="70" rx="17" fill="none" stroke="#D2F044" stroke-opacity="0.35" stroke-width="2"/><text x="36" y="42" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="22" fill="#D2F044">${safe}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 function getCompetitionMeta(leagueName = "", leagueId = "", category = "") {
   const competitionPool = Array.isArray(state.fixtureCompetitionMeta) ? state.fixtureCompetitionMeta : [];
   const matched = competitionPool.find((item) => {
@@ -1260,8 +1285,7 @@ function getCompetitionMeta(leagueName = "", leagueId = "", category = "") {
     const nameMatch = matchesCompetitionName(item?.name || item?.league || "", leagueName);
     return idMatch || nameMatch;
   });
-  const fallbackText = encodeURIComponent((leagueName || "League").slice(0, 3).toUpperCase());
-  const fallbackLogo = `https://placehold.co/72x72/0b2d26/e8fff3?text=${fallbackText}`;
+  const fallbackLogo = makeInlineBadgeSvg((leagueName || "LG").slice(0, 3));
   const cached = LEAGUE_LOGO_CACHE.get(String(leagueId));
   return {
     name: matched?.name || leagueName || "Competition",
@@ -1486,7 +1510,7 @@ function buildLocalNewsFallback() {
     competition: "Football News",
     source: "Google News",
     publishedAt: "",
-    thumbnail: `https://placehold.co/960x540/111318/f7f8fb?text=${encodeURIComponent(topic)}`,
+    thumbnail: "/src/assets/images/turf_arena_card_1795938582959.jpg",
     url: `https://news.google.com/search?q=${encodeURIComponent(topic)}`
   }));
 }
@@ -1502,7 +1526,7 @@ async function loadBrowserNewsFallback() {
         competition: "Football News",
         source: feed.source,
         publishedAt: item.pubDate ? new Date(item.pubDate).toLocaleString() : "",
-        thumbnail: item.thumbnail || item.enclosure?.link || "https://placehold.co/960x540/111318/f7f8fb?text=Football+News",
+        thumbnail: item.thumbnail || item.enclosure?.link || "/src/assets/images/turf_arena_card_1795938582959.jpg",
         url: item.link || "#"
       })).filter((item) => item.url && item.url !== "#");
     } catch {
@@ -1523,14 +1547,9 @@ async function loadBrowserNewsFallback() {
 function getStoryImage(item = {}, fallbackType = "news") {
   const raw = String(item.thumbnail || item.image || item.poster || "").trim();
   if (raw && !raw.includes("placehold.co")) return raw;
-
-  const label = String(item.title || item.competition || (fallbackType === "highlight" ? "Football Highlights" : "Football News"))
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 48) || (fallbackType === "highlight" ? "Football Highlights" : "Football News");
-  const bg = fallbackType === "highlight" ? "08121c" : "111318";
-  const fg = fallbackType === "highlight" ? "7df9ff" : "f7f8fb";
-  return `https://placehold.co/1200x675/${bg}/${fg}?text=${encodeURIComponent(label)}`;
+  return fallbackType === "highlight"
+    ? "/src/assets/images/stadium_night_hero_1795938582494.jpg"
+    : "/src/assets/images/turf_arena_card_1795938582959.jpg";
 }
 
 function buildStoryFallbackBundle(queryText = "") {
@@ -1884,8 +1903,8 @@ function renderFixtures(fixtures = []) {
       const note = kind === "results" ? (item.status || "FT") : (item.kickoff || "TBD");
       const detail = [item.round || item.season, item.venue].filter(Boolean).join(" | ");
       const noteText = detail ? `${note} | ${detail}` : note;
-      const homeBadge = escapeHtml(item.homeBadge || `https://placehold.co/56x56/111827/f8fafc?text=${encodeURIComponent((item.home || "H").slice(0, 2).toUpperCase())}`);
-      const awayBadge = escapeHtml(item.awayBadge || `https://placehold.co/56x56/111827/f8fafc?text=${encodeURIComponent((item.away || "A").slice(0, 2).toUpperCase())}`);
+      const homeBadge = escapeHtml(item.homeBadge || makeInlineBadgeSvg((item.home || "H").slice(0, 2)));
+      const awayBadge = escapeHtml(item.awayBadge || makeInlineBadgeSvg((item.away || "A").slice(0, 2)));
 
       return `
         <article class="sofa-row editorial-row ${kind}">
@@ -2002,7 +2021,7 @@ async function loadFixtureLineup(fixtureId, triggerBtn) {
       return `
         <strong>${escapeHtml(teamName || "Team")}</strong>
         <ol class="lineup-list">
-          ${list.map((p) => `<li>${escapeHtml([p.number, p.name, p.position].filter(Boolean).join(" • "))}</li>`).join("")}
+          ${list.map((p) => `<li>${escapeHtml([p.number, p.name, p.position].filter(Boolean).join(" ï¿½ "))}</li>`).join("")}
         </ol>
       `;
     };
@@ -2028,8 +2047,8 @@ function formatEventMinute(row = {}) {
 function renderFixtureDetail(detail = {}) {
   const home = escapeHtml(detail.home || "Home");
   const away = escapeHtml(detail.away || "Away");
-  const homeBadge = escapeHtml(detail.homeBadge || `https://placehold.co/72x72/0f1d3a/e9f2ff?text=${encodeURIComponent((detail.home || "H").slice(0, 2).toUpperCase())}`);
-  const awayBadge = escapeHtml(detail.awayBadge || `https://placehold.co/72x72/0f1d3a/e9f2ff?text=${encodeURIComponent((detail.away || "A").slice(0, 2).toUpperCase())}`);
+  const homeBadge = escapeHtml(detail.homeBadge || makeInlineBadgeSvg((detail.home || "H").slice(0, 2)));
+  const awayBadge = escapeHtml(detail.awayBadge || makeInlineBadgeSvg((detail.away || "A").slice(0, 2)));
   const score = (Number.isFinite(Number(detail.homeScore)) && Number.isFinite(Number(detail.awayScore)))
     ? `${detail.homeScore} - ${detail.awayScore}`
     : "vs";
@@ -2252,7 +2271,7 @@ function buildHighlightFallbacks(queryText = "") {
     competition: "YouTube search",
     source: "YouTube",
     publishedAt: "",
-    thumbnail: `https://placehold.co/960x540/06161b/e8fff3?text=${encodeURIComponent(topic)}`,
+    thumbnail: "/src/assets/images/stadium_night_hero_1795938582494.jpg",
     url: `https://www.youtube.com/results?search_query=${encodeURIComponent(topic)}`
   }));
 }
@@ -2334,7 +2353,7 @@ async function loadFootballNews() {
       competition: item.competition || "Football News",
       source: item.source || "Football News",
       publishedAt: item.publishedAt ? new Date(item.publishedAt).toLocaleString() : "",
-      thumbnail: item.thumbnail || "https://placehold.co/960x540/111318/f7f8fb?text=Football+News",
+      thumbnail: item.thumbnail || "/src/assets/images/turf_arena_card_1795938582959.jpg",
       url: item.url || "#"
     })).filter((item) => item.url && item.url !== "#");
 
@@ -2361,7 +2380,7 @@ async function loadSportsDbHighlights() {
           competition: ev?.strLeague || "Football",
           source: "TheSportsDB",
           publishedAt: ev?.dateEvent || "",
-          thumbnail: ev?.strThumb || ev?.strBanner || "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=900&q=80",
+          thumbnail: ev?.strThumb || ev?.strBanner || "/src/assets/images/turf_arena_card_1795938582959.jpg",
           url: video
         });
       });
